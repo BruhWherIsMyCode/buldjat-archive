@@ -318,7 +318,7 @@ def run_bot(token: str) -> None:
             try:
                 url = await drive.upload_and_share(zip_path, hours, upload_logger(zip_path.name), name=name)
                 log.info("Uploaded %s as %s: %s", zip_path.name, name, url)
-                await dm.send(f"Архив «{channel.name}», {human_size(size)}, ссылка на скачивание действительна в течении {hours:g} часов. \n{url}")
+                await dm.send(f"Канал \"{channel.name}\" ({human_size(size)}), ссылка живая в течении {hours:g} часов. \n{url}")
                 return
             except Exception:
                 log.exception("SharePoint upload of %s failed", zip_path.name)
