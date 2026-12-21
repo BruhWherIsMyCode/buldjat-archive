@@ -1,45 +1,36 @@
 # Discord channel archive
 
-Saves Discord channels (messages, threads, forum posts, pins, images and files) into one zip, and shows that zip in a Discord-style website that runs entirely in the browser.
+This project saves Discord channels into one zip file and shows that zip on a website that looks like Discord. The zip holds messages, threads, forum posts, pins, images and other files.
 
-- `exporter/`: a py-cord bot with an `/archive` command. It runs on your own PC only while you export.
-- `viewer/`: a static site (plain HTML, CSS and JS, no build step). People open the site and pick the zip. The file never leaves their device, so the site needs no server and costs nothing to host.
-- `tools/fake_export.py`: runs the exporter against a fake server, for testing without Discord.
-- `FORMAT.md`: what is inside the zip.
+The `exporter/` folder has a py-cord bot with an `/archive` command. It runs on your own PC and only needs to be online while it exports. The `viewer/` folder is a static website made of plain HTML, CSS and JavaScript with no build step. A visitor opens the site and picks a zip, and the browser reads it on their device without uploading it, so the site needs no server. `tools/fake_export.py` runs the exporter against a fake server so you can test without Discord. `FORMAT.md` describes what is inside the zip.
 
-## 1. Create the bot
+## Create the bot
 
-1. Go to <https://discord.com/developers/applications>, click **New Application**, and give it a name.
-2. Open **Bot**, click **Reset Token** and copy the token. Treat it like a password.
-3. On the same page, under **Privileged Gateway Intents**, turn on **Message Content Intent**. Without it the bot gets empty messages.
-4. Open **OAuth2 → URL Generator**. Tick the scopes `bot` and `applications.commands`, then these permissions:
-   - View Channels
-   - Read Message History
-   - Send Messages (to post a progress message where `/archive` was used)
-   - Manage Threads (only needed for private threads; public threads and forum posts work without it)
+Open <https://discord.com/developers/applications>, click **New Application** and give it a name. On the **Bot** page, click **Reset Token** and copy the token. Keep it secret, because anyone with the token controls the bot. Lower on the Bot page, under **Privileged Gateway Intents**, turn on **Message Content Intent**. Without it the bot receives messages with empty text.
 
-   Or use this link with your application ID filled in (it includes all four permissions):
+Next, open **OAuth2 → URL Generator**. Tick the scopes `bot` and `applications.commands`. Then tick the permissions View Channels, Read Message History, Send Messages and Manage Threads. The bot uses Send Messages to post its progress in the channel where someone ran `/archive`. It needs Manage Threads only to read private threads. Public threads and forum posts work without it.
 
-   ```
-   https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=17179937792
-   ```
-5. An admin with **Manage Server** opens the link and adds the bot to the server.
+You can also use this link with your application ID filled in. It asks for the same four permissions.
 
-The bot also needs read access to the channels themselves. If a channel is hidden from the bot's role, the export skips it and says so.
+```
+https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=17179937792
+```
 
-## 2. Export
+An admin with the Manage Server permission opens the link and adds the bot to the server. The bot can only export channels its role can see. The export skips hidden channels and lists them in its warnings.
 
-Requires Python 3.10 or newer.
+## Export
+
+You need Python 3.10 or newer. Set up the bot like this:
 
 ```bash
 cd exporter
 python -m venv .venv
-.venv\Scripts\activate          # Windows; on Linux/macOS: source .venv/bin/activate
+.venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 copy .env.example .env          # Linux/macOS: cp .env.example .env
 ```
 
-Put the token in `.env`. Also set `GUILD_IDS` to the server ID (right-click the server icon, then **Copy Server ID**; this needs Developer Mode in Discord's settings). With `GUILD_IDS` set, the command appears immediately instead of after a delay.
+Put the token in `.env`. Also set `GUILD_IDS` to the server ID, so that `/archive` appears in Discord right away instead of after a delay. To copy the server ID, turn on Developer Mode in Discord's settings, then right-click the server icon and click **Copy Server ID**.
 
 Start the bot:
 
@@ -47,60 +38,45 @@ Start the bot:
 python main.py bot
 ```
 
-Then in Discord type `/archive` and pick a channel, a forum or a whole category. Picking the **Музей** category exports every channel in it, with all threads and forum posts. Only members with Manage Server can see the command.
+In Discord, type `/archive` and pick a channel, a forum or a category. If you pick the **Музей** category, the bot exports every channel in it with all threads and forum posts. Only members with Manage Server see the command. The bot posts a progress message and edits it as it goes. When it finishes, the zip is in the `exports/` folder next to `exporter/`. You can change that folder with `ARCHIVE_DIR` in `.env`. The bot runs one export at a time.
 
-The bot posts a progress message and keeps it updated. When it finishes, the zip is in the `exports/` folder next to `exporter/`. Change the location with `ARCHIVE_DIR` in `.env`. Only one export runs at a time.
-
-You can also export without the slash command, using channel or category IDs:
+You can also export by channel or category ID without the slash command:
 
 ```bash
 python main.py export 123456789012345678
 ```
 
-### Before anyone deletes channels
+Open the zip in the viewer and check it before anyone deletes the channels. Discord cannot bring back a deleted channel, so a missing message is lost for good. The **Об архиве** page lists each channel with its message count. It also lists channels the bot could not read and files it could not download.
 
-Open the zip in the viewer and check it. The **Об архиве** page lists every channel with its message count, plus any warnings: channels the bot could not read, and files that failed to download. Once a channel is deleted, nothing can be recovered from it.
+The archive keeps each message with its author, date, edit time, reply, mentions, reaction counts and pin status. It also keeps embeds, polls with results, stickers, forwarded messages, system messages, the "used /command" line above bot replies, active and archived threads, and forum posts with their tags. The bot downloads attachments, avatars, custom emoji and embed images into the zip during the export, because Discord's file links expire.
 
-### What is saved and what is not
+Some things are missing from the archive. Discord does not keep earlier versions of edited messages, so the archive has only the last version. It has reaction counts but not who reacted. Deleted messages are gone. Animated Lottie stickers keep only their name, and YouTube embeds keep only the link. Private threads are missing unless the bot has Manage Threads.
 
-Saved: all messages in order, with author, date, edit time, replies, mentions, reactions (emoji and counts), pins, embeds, polls with results, stickers, forwarded messages, system messages, threads (active and archived), forum posts with their tags, and every attachment, avatar, custom emoji and embed image as a file. Discord's file links expire, so the files are downloaded during the export.
+## Put the viewer online for free
 
-Not saved: earlier versions of edited messages (Discord does not keep them), who reacted (only the counts), deleted messages, animated Lottie stickers (only their name), the video behind YouTube-style embeds (only the link), and private threads unless the bot has Manage Threads.
+The site is the `viewer/` folder, and any static host can serve it. For GitHub Pages, push this folder to a public GitHub repository. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**. The workflow in `.github/workflows/pages.yml` then publishes `viewer/` on each push to `main`, and the site appears at `https://<your-username>.github.io/<repo-name>/`.
 
-## 3. Put the viewer online for free
+Cloudflare Pages and Netlify work too. Upload the `viewer` folder, or connect the repository and set the output folder to `viewer`. Both give you a free `*.pages.dev` or `*.netlify.app` address, so you do not need a domain.
 
-The site is the `viewer/` folder. Any static host works. With GitHub Pages:
-
-1. Create a GitHub repository and push this folder to it.
-2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
-3. The workflow in `.github/workflows/pages.yml` publishes `viewer/` on every push to `main`. The site appears at `https://<your-username>.github.io/<repo-name>/`.
-
-Cloudflare Pages and Netlify also work: upload the `viewer` folder, or connect the repository and set the output directory to `viewer`. Both give a free `*.pages.dev` or `*.netlify.app` address. No domain needed.
-
-You can try the viewer locally:
+To try the viewer on your own PC, run:
 
 ```bash
 cd viewer
 python -m http.server 8000
 ```
 
-Then open <http://localhost:8000> and click **Посмотреть пример** to load the demo archive (fake data made by `tools/fake_export.py`).
+Then open <http://localhost:8000> and click **Посмотреть пример**. The site loads `viewer/demo/demo.zip`, which holds fake data from `tools/fake_export.py`.
 
-## 4. Share the archive
+## Share the archive
 
-The zip is not part of the site, so it needs its own place to live:
+The site does not include the zip, so you have to upload it somewhere else. GitHub Releases on the same repository is free, public and takes files up to 2 GB. Google Drive, Mega and Yandex Disk work as well. Members download the zip and open it on the site. They can also open a folder they unpacked the zip into.
 
-- **GitHub Releases** on the same repository: free, files up to 2 GB each, public.
-- **Google Drive, Mega, Yandex Disk** or similar: share a download link.
+An archive under 100 MB fits in the repository, because GitHub limits single files to 100 MB. Put it in `viewer/`, for example as `viewer/muzei.zip`, and share `https://<site>/?archive=muzei.zip`. That link opens the archive at once, with no download step. `?archive=` also accepts a full URL, but only from hosts that allow downloads from other sites.
 
-Members download the zip and open it on the site. They can also open an unpacked folder.
-
-If the archive is small (under 100 MB, GitHub's per-file limit), you can put it inside `viewer/`, for example `viewer/muzei.zip`. Then share `https://<site>/?archive=muzei.zip`, and the site opens it directly with no download step. `?archive=` also accepts a full URL, but only from hosts that allow cross-origin downloads.
-
-## Testing without Discord
+## Test without Discord
 
 ```bash
 exporter/.venv/Scripts/python tools/fake_export.py     # Linux/macOS: exporter/.venv/bin/python
 ```
 
-This builds a fake server with a category, a text channel with threads, a forum with tagged posts, an announcement channel and a channel the bot cannot read. It runs the real exporter against it and writes a zip to `samples/`. That zip is also the viewer's demo (`viewer/demo/demo.zip`).
+The script builds a fake server with one category. The category has a text channel with threads, a forum with tagged posts, an announcement channel and a channel the bot cannot read. The script runs the real exporter against that server and writes a zip to `samples/`. The viewer's demo archive is a copy of that zip.
