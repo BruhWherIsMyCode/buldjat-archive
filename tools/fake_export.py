@@ -73,6 +73,8 @@ async def media_handler(request: web.Request) -> web.Response:
     path = request.path
     if "missing" in path:
         return web.Response(status=404)
+    if "proxy401" in path:  # Discord's image proxy sometimes refuses; the exporter must fall back
+        return web.Response(status=401)
     seed = zlib.crc32(path.encode())
     color = ((seed >> 16) & 0xFF, (seed >> 8) & 0xFF, seed & 0xFF)
     if path.endswith((".png", ".gif", ".jpg", ".webp")) or "/avatars/" in path or "/icons/" in path:
@@ -341,6 +343,25 @@ class FakeServer:
                  message_snapshots=[{"message": {"type": 0, "content": "Пересланное сообщение из #общий **с форматированием**",
                                                  "embeds": [], "attachments": [], "timestamp": ts(current - dt.timedelta(days=30)),
                                                  "edited_timestamp": None, "flags": 0, "mentions": [], "mention_roles": []}}])
+
+        # slash command reply, a Discord system notice of an unknown type, a Tenor gif, a refused proxy
+        current += dt.timedelta(hours=1)
+        self.msg(H, current, 0, "", type=20, webhook_id="970000000000000001",
+                 author={"id": "970000000000000001", "username": "Экономика", "discriminator": "0000", "avatar": "e" * 32, "bot": True},
+                 interaction={"id": "1", "type": 2, "name": "balance", "user": self.users[3]["user"]},
+                 embeds=[{"type": "rich", "title": "Баланс", "description": "У тебя **1 500** монет", "color": 0xF1C40F}])
+        self.msg(H, current + dt.timedelta(minutes=1), 0, "", type=69,
+                 author={"id": "643945264868098049", "username": "discord", "global_name": "Discord", "discriminator": "0", "avatar": None, "bot": True})
+        self.msg(H, current + dt.timedelta(minutes=2), 2, "https://tenor.com/view/cat-hello", embeds=[
+            {"type": "gifv", "url": "https://tenor.com/view/cat-hello", "title": "Cat Hello GIF - Discover & Share GIFs",
+             "provider": {"name": "Tenor", "url": "https://tenor.co"},
+             "thumbnail": {"url": f"{self.base}/orig/cat.png", "proxy_url": f"{self.base}/embeds/cat.png", "width": 320, "height": 240},
+             "video": {"url": f"{self.base}/orig/cat.mp4", "proxy_url": f"{self.base}/embeds/cat.mp4", "width": 320, "height": 240}},
+        ])
+        self.msg(H, current + dt.timedelta(minutes=3), 5, "картинка через прокси", embeds=[
+            {"type": "image", "url": f"{self.base}/orig/refused.png",
+             "thumbnail": {"url": f"{self.base}/orig/refused.png", "proxy_url": f"{self.base}/proxy401/refused.png", "width": 480, "height": 320}},
+        ])
 
         # --- a thread started from a message in the text channel
         th = self.thread(H, dt.datetime.fromisoformat(thread_starter["timestamp"]), "Обсуждение ивента", 1,

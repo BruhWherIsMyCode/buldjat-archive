@@ -2,7 +2,7 @@
 import { markdown, plainText, emojiImg, isJumbo } from './markdown.js';
 import { esc, fmt, dayKey, fileSize, duration, mediaKind, hueOf, initialOf, count, num } from './util.js';
 
-const NORMAL_TYPES = new Set(['default', 'reply', 'chat_input_command', 'context_menu_command']);
+const NORMAL_TYPES = new Set(['default', 'reply', 'application_command', 'chat_input_command', 'context_menu_command']);
 const GROUP_WINDOW_MS = 7 * 60 * 1000;
 
 export function mdContext(archive) {
@@ -47,7 +47,7 @@ function nameHTML(author) {
 
 export function isContinuation(m, prev) {
   if (!prev || !NORMAL_TYPES.has(m.type) || !NORMAL_TYPES.has(prev.type)) return false;
-  if (m.reference && !m.reference.forward) return false;
+  if ((m.reference && !m.reference.forward) || m.interaction) return false;
   if (m.author !== prev.author || (m.webhook?.name || '') !== (prev.webhook?.name || '')) return false;
   const gap = Date.parse(m.created_at) - Date.parse(prev.created_at);
   return gap >= 0 && gap < GROUP_WINDOW_MS && dayKey(m.created_at) === dayKey(prev.created_at);
@@ -59,7 +59,15 @@ export function dayDivider(date) {
 
 // ------------------------------------------------------------------ pieces
 
+function interactionHTML(m, archive) {
+  const i = m.interaction;
+  const u = archive.user(i.user);
+  const name = u.display_name || u.global_name || u.name;
+  return `<div class="reply interaction">${avatarHTML(i.user, name, u.avatar, 'tiny')}<span class="name"${u.color ? ` style="color:${esc(u.color)}"` : ''}>${esc(name)}</span><span class="reply-text">использует${i.name ? ` <span class="cmd">/${esc(i.name)}</span>` : ' команду'}</span></div>`;
+}
+
 function replyHTML(m, archive, ctx) {
+  if (m.interaction) return interactionHTML(m, archive);
   const ref = m.reference;
   if (!ref || ref.forward) return '';
   if (m.type === 'thread_starter_message') return '';
@@ -89,7 +97,8 @@ function attachmentHTML(a, archive) {
   const ratio = w && h ? ` style="aspect-ratio:${w}/${h};--w:${Math.min(w, 520)}px"` : '';
   const spoiler = a.spoiler ? ' spoiler-media' : '';
   if (kind === 'image' && !/\.svg$/i.test(a.filename)) {
-    return `<figure class="media image${spoiler}"${ratio}><img data-media="${esc(a.path)}" data-gallery="${esc(a.path)}" alt="${esc(a.description || a.filename)}" title="${esc(a.filename)}">${a.spoiler ? '<span class="spoiler-label">СПОЙЛЕР</span>' : ''}</figure>`;
+    const gif = /\.gif$/i.test(a.filename) ? '<span class="gif-badge">GIF</span>' : '';
+    return `<figure class="media image${spoiler}"${ratio}><img data-media="${esc(a.path)}" data-gallery="${esc(a.path)}" alt="${esc(a.description || a.filename)}" title="${esc(a.filename)}">${gif}${a.spoiler ? '<span class="spoiler-label">СПОЙЛЕР</span>' : ''}</figure>`;
   }
   if (kind === 'video') {
     return `<figure class="media video${spoiler}"${ratio}><video controls preload="metadata" data-media="${esc(a.path)}"></video></figure>`;
@@ -105,15 +114,17 @@ function attachmentHTML(a, archive) {
 function embedHTML(e, archive, ctx) {
   const local = e._local || {};
   // Bare image / gif link previews: show just the media.
-  if ((e.type === 'image' || e.type === 'gifv') && !e.title && !e.description) {
-    if (e.type === 'gifv' && local.video) {
-      return `<figure class="media video gifv"><video autoplay loop muted playsinline data-media="${esc(local.video)}"></video></figure>`;
+  if (e.type === 'gifv' || (e.type === 'image' && !e.title && !e.description)) {
+    const v = e.video || e.thumbnail || {};
+    const vRatio = v.width && v.height ? ` style="aspect-ratio:${v.width}/${v.height};--w:${Math.min(v.width, 400)}px"` : '';
+    if (e.type === 'gifv' && local.video && archive.hasMedia(local.video)) {
+      return `<figure class="media video gifv"${vRatio}><video autoplay loop muted playsinline preload="auto" data-media="${esc(local.video)}"></video><span class="gif-badge">GIF</span></figure>`;
     }
     const path = local.thumbnail || local.image;
     if (path && archive.hasMedia(path)) {
       const t = e.thumbnail || e.image || {};
       const ratio = t.width && t.height ? ` style="aspect-ratio:${t.width}/${t.height};--w:${Math.min(t.width, 520)}px"` : '';
-      return `<figure class="media image"${ratio}><img data-media="${esc(path)}" data-gallery="${esc(path)}" alt=""></figure>`;
+      return `<figure class="media image"${ratio}><img data-media="${esc(path)}" data-gallery="${esc(path)}" alt="">${e.type === 'gifv' ? '<span class="gif-badge">GIF</span>' : ''}</figure>`;
     }
     return ''; // the image was not saved; the link is still in the message text
   }
@@ -230,7 +241,9 @@ function systemText(m, archive, channel) {
     case 'poll_result': return ['📊', `Опрос ${who} завершён.`];
     case 'stage_start': return ['🎙', `${who} начинает сцену.`];
     case 'stage_end': return ['🎙', `${who} завершает сцену.`];
-    default: return ['ℹ️', esc(m.system_text || `Системное сообщение (${m.type})`)];
+    default:
+      if (m.system_text) return ['ℹ️', esc(m.system_text)];
+      return ['ℹ️', '<span class="sys-unknown">Служебное уведомление Discord</span>'];
   }
 }
 
@@ -264,7 +277,8 @@ export function messageHTML(m, opts) {
 
   // Like Discord: a message that is only a link to an image shows just the image.
   const onlyImageLink = m.embeds?.length === 1 && ['image', 'gifv'].includes(m.embeds[0].type)
-    && m.content.trim() === m.embeds[0].url && Object.keys(m.embeds[0]._local || {}).some((k) => archive.hasMedia(m.embeds[0]._local[k]));
+    && /^https?:\/\/\S+$/.test(m.content.trim())
+    && Object.keys(m.embeds[0]._local || {}).some((k) => archive.hasMedia(m.embeds[0]._local[k]));
   if (m.content && !onlyImageLink) {
     const jumbo = isJumbo(m.content) ? ' jumbo' : '';
     const edited = m.edited_at ? ` <span class="edited" title="Изменено: ${esc(fmt.full(m.edited_at))}">(изменено)</span>` : '';

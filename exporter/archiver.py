@@ -129,7 +129,7 @@ class Exporter:
         self.channels: list[dict] = []
         self.users: dict[str, dict] = {}
         self.failed: list[dict] = []
-        self._queue: list[tuple[str, str, Optional[int]]] = []
+        self._queue: list[tuple[str, str, Optional[int], tuple[str, ...]]] = []
         self._queued_paths: set[str] = set()
         self._last_report = 0.0
         self._active_threads: list[discord.Thread] = []
@@ -324,10 +324,19 @@ class Exporter:
         if m.pinned:
             rec["pinned"] = True
         if m.type not in (discord.MessageType.default, discord.MessageType.reply):
+            rec["type_id"] = m.type.value
             try:
-                rec["system_text"] = m.system_content
-            except Exception:  # discord.py may not know every new type
+                text = m.system_content
+                if text and text != m.content:
+                    rec["system_text"] = text
+            except Exception:  # py-cord may not know every new type
                 pass
+        # "<user> used /command" line above bot replies to slash commands
+        interaction = getattr(m, "interaction", None)
+        meta = getattr(m, "interaction_metadata", None)
+        user = getattr(interaction, "user", None) or getattr(meta, "user", None)
+        if user is not None:
+            rec["interaction"] = {"user": self._user(user), "name": getattr(interaction, "name", None)}
         if m.webhook_id:
             rec["webhook"] = {
                 "name": m.author.display_name,
@@ -412,17 +421,15 @@ class Exporter:
         local: dict = {}
         for key in ("image", "thumbnail"):
             part = d.get(key) or {}
-            src = part.get("proxy_url") or part.get("url")
-            if src:
-                local[key] = self._enqueue_external(src)
+            if part.get("proxy_url") or part.get("url"):
+                local[key] = self._enqueue_external(part.get("proxy_url"), part.get("url"))
         video = d.get("video") or {}
         if video.get("proxy_url"):  # gifv / uploaded video; YouTube has no proxy_url
-            local["video"] = self._enqueue_external(video["proxy_url"])
+            local["video"] = self._enqueue_external(video["proxy_url"], video.get("url"))
         for key in ("author", "footer"):
             part = d.get(key) or {}
-            src = part.get("proxy_icon_url") or part.get("icon_url")
-            if src:
-                local[f"{key}_icon"] = self._enqueue_external(src)
+            if part.get("proxy_icon_url") or part.get("icon_url"):
+                local[f"{key}_icon"] = self._enqueue_external(part.get("proxy_icon_url"), part.get("icon_url"))
         local = {k: v for k, v in local.items() if v}
         if local:
             d["_local"] = local
@@ -506,23 +513,26 @@ class Exporter:
         self._enqueue(asset.url, path)
         return path
 
-    def _enqueue_external(self, url: str) -> Optional[str]:
-        if not url.startswith(("http://", "https://")):
+    def _enqueue_external(self, url: Optional[str], original: Optional[str] = None) -> Optional[str]:
+        """Queue an embed image. `url` is Discord's proxy copy; `original` is tried if the proxy refuses."""
+        urls = [u for u in (url, original) if u and u.startswith(("http://", "https://"))]
+        if not urls:
             return None
-        clean = strip_query(url)
+        url = urls[0]
+        clean = strip_query(urls[-1])
         ext = os.path.splitext(urlsplit(clean).path)[1].lower()
         if not re.fullmatch(r"\.[a-z0-9]{1,5}", ext):
             ext = ""
         digest = hashlib.sha1(clean.encode()).hexdigest()[:20]
         path = f"media/embeds/{digest}{ext}"
-        self._enqueue(url, path, MAX_EMBED_MEDIA)
+        self._enqueue(url, path, MAX_EMBED_MEDIA, fallbacks=tuple(urls[1:]))
         return path
 
-    def _enqueue(self, url: str, path: str, max_size: Optional[int] = None) -> None:
+    def _enqueue(self, url: str, path: str, max_size: Optional[int] = None, fallbacks: tuple[str, ...] = ()) -> None:
         if path in self._queued_paths:
             return
         self._queued_paths.add(path)
-        self._queue.append((url, path, max_size))
+        self._queue.append((url, path, max_size, fallbacks))
 
     async def _flush_downloads(self) -> None:
         jobs, self._queue = self._queue, []
@@ -530,9 +540,13 @@ class Exporter:
             return
         sem = asyncio.Semaphore(DOWNLOAD_WORKERS)
 
-        async def one(url: str, path: str, max_size: Optional[int]) -> None:
+        async def one(url: str, path: str, max_size: Optional[int], fallbacks: tuple[str, ...]) -> None:
             async with sem:
                 error = await self._download(url, self.work / path, max_size)
+                for alt in fallbacks:
+                    if not error or error == "too large, skipped":
+                        break
+                    error = await self._download(alt, self.work / path, max_size)
                 if error:
                     self.stats.failed_downloads += 1
                     self.failed.append({"path": path, "url": strip_query(url), "error": error})

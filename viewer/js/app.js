@@ -32,6 +32,9 @@ const ICONS = {
   theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16Z" fill="currentColor"/>',
   download: '<path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  'plus-circle': '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  museum: '<path d="M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M2 10l10-7 10 7Z"/>',
+  threads: '<path d="M5 4h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 8h6M8 10.5h4"/><path d="M21 11v6a2 2 0 0 1-2 2h-1v2l-3-2h-3"/>',
   chat: '<path d="M4 5h16v11H9l-5 4V5Z"/>',
   warning: '<path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5"/>',
 };
@@ -217,16 +220,21 @@ function start(archive) {
 function renderSidebar() {
   const a = state.archive;
   const g = a.guild;
-  $('#guild-header').innerHTML = `<div class="guild-text"><div class="guild-name">${esc(g.name)}</div><div class="guild-sub">Архив от ${esc(fmt.day(a.manifest.exported_at))}</div></div>`;
+  $('#guild-header').innerHTML = `<span class="guild-name">${esc(g.name)}</span>${icon('chevron', 'guild-chev')}`;
+  $('#guild-header').title = `Архив от ${fmt.day(a.manifest.exported_at)}`;
+  $('#up-sub').textContent = `от ${fmt.day(a.manifest.exported_at)}`;
+  $('#search-input').placeholder = `Искать «${g.name}»`;
   $('#rail-home').innerHTML = `<span class="rail-pill"></span>${avatarHTML(g.id || 'guild', g.name, g.icon, 'guild-icon')}`;
   $('#rail-home').title = g.name;
   hydrate($('#rail-home'));
 
-  const parts = [];
+  const parts = [
+    `<div class="nav-top"><a class="ch nav-row" href="#" data-id="">${icon('home')}<span class="ch-name">Об архиве</span></a></div>`,
+  ];
   for (const group of a.groups) {
     const items = group.channels.map((c) => channelItem(c)).join('');
     if (group.category) {
-      parts.push(`<div class="cat"><button class="cat-head" aria-expanded="true">${icon('chevron', 'chev')}<span>${esc(group.category.name)}</span></button><div class="cat-items">${items}</div></div>`);
+      parts.push(`<div class="cat"><button class="cat-head" aria-expanded="true"><span>${esc(group.category.name)}</span>${icon('chevron', 'chev')}</button><div class="cat-items">${items}</div></div>`);
     } else {
       parts.push(`<div class="cat"><div class="cat-items">${items}</div></div>`);
     }
@@ -241,8 +249,10 @@ function channelItem(c) {
   }
   const threads = state.archive.threadsOf(c.id);
   const isForum = c.type === 'forum' || c.type === 'media';
-  const countLabel = isForum ? threads.length : c.message_count || 0;
-  let html = `<a class="ch" href="#c=${esc(c.id)}" data-id="${esc(c.id)}" title="${esc(TYPE_LABEL[c.type] || '')}">${icon(CHANNEL_ICON[c.type] || 'text')}<span class="ch-name">${esc(c.name)}</span>${countLabel ? `<span class="ch-count">${num(countLabel)}</span>` : ''}</a>`;
+  const countLabel = isForum
+    ? count(threads.length, 'пост', 'поста', 'постов')
+    : count(c.message_count || 0, 'сообщение', 'сообщения', 'сообщений');
+  let html = `<a class="ch" href="#c=${esc(c.id)}" data-id="${esc(c.id)}" title="${esc(`${TYPE_LABEL[c.type] || 'Канал'} · ${countLabel}`)}">${icon(CHANNEL_ICON[c.type] || 'text')}<span class="ch-name">${esc(c.name)}</span></a>`;
   if (!isForum && threads.length) {
     html += `<div class="threads">${threads
       .map((t) => `<a class="ch thread" href="#c=${esc(t.id)}" data-id="${esc(t.id)}">${icon('thread')}<span class="ch-name">${esc(t.name)}</span></a>`)
@@ -252,7 +262,7 @@ function channelItem(c) {
 }
 
 function markActive() {
-  const id = state.current?.id;
+  const id = state.current?.id ?? '';
   const parent = state.current?.parent_id;
   document.querySelectorAll('#nav .ch').forEach((el) => {
     el.classList.toggle('active', el.dataset.id === id || (!!parent && el.dataset.id === parent));
@@ -304,10 +314,19 @@ function setCurrent(ch) {
   viewEl.scrollTop = 0;
 }
 
-function setTopbar(titleHTML, { messages = false, pins = 0 } = {}) {
+function setTopbar(titleHTML, { messages = false, pins = 0, threads = false } = {}) {
   $('#topbar-title').innerHTML = titleHTML;
-  for (const id of ['btn-pins', 'btn-media', 'date-jump', 'btn-top', 'btn-bottom']) {
+  for (const id of ['btn-pins', 'btn-media', 'date-jump', 'btn-top']) {
     $(`#${id}`).hidden = !messages;
+  }
+  $('#btn-threads').hidden = !threads;
+  $('#composer').hidden = !messages;
+  $('#jumpbar').hidden = true;
+  if (messages && state.current) {
+    const ch = state.current;
+    $('#composer-text').textContent = ch.parent_id
+      ? `Это архив: в «${ch.name}» больше нельзя писать`
+      : `Это архив: в #${ch.name} больше нельзя писать`;
   }
   $('#pins-count').textContent = pins ? String(pins) : '';
   if (state.panel && state.panel !== 'search') closePanel();
@@ -416,7 +435,8 @@ function introHTML(ch) {
 
 async function showChannel(ch, focusId) {
   setCurrent(ch);
-  setTopbar(channelTitle(ch), { messages: true, pins: ch.pinned_count || 0 });
+  const hasThreads = ch.type !== 'forum_post' && state.archive.threadsOf(ch.parent_id || ch.id).length > 0;
+  setTopbar(channelTitle(ch), { messages: true, pins: ch.pinned_count || 0, threads: hasThreads });
   viewEl.innerHTML = '<div class="loading">Загружаю сообщения…</div>';
   hydrate($('#topbar-title'));
   let msgs;
@@ -442,7 +462,9 @@ async function showChannel(ch, focusId) {
     return;
   }
   if (focusId) focusMessage(focusId);
-  else state.list.showStart();
+  else if (ch.type === 'forum_post') state.list.showStart();
+  else state.list.showEnd();
+  updateJumpbar();
   state.archive.imagesOf(ch.id).then((imgs) => {
     if (state.current === ch) state.gallery = imgs;
   });
@@ -619,6 +641,40 @@ async function showMedia() {
   body.innerHTML = `<div class="gallery">${images
     .map((img, i) => `<button class="g-item${img.spoiler ? ' spoiler-media' : ''}" data-index="${i}" title="${esc(img.name)}"><img data-media="${esc(img.path)}" alt=""></button>`)
     .join('')}</div>`;
+  hydrate(body);
+}
+
+// "Вы просматриваете старые сообщения" bar, like Discord's
+function updateJumpbar() {
+  const list = state.list;
+  if (!list || !list.length) {
+    $('#jumpbar').hidden = true;
+    return;
+  }
+  const nearBottom = viewEl.scrollHeight - viewEl.scrollTop - viewEl.clientHeight < 400;
+  $('#jumpbar').hidden = list.end >= list.length && nearBottom;
+}
+
+function showThreads() {
+  const ch = state.current;
+  if (!ch) return;
+  const parentId = ch.parent_id || ch.id;
+  const threads = state.archive.threadsOf(parentId);
+  const body = openPanel('threads', 'Ветки');
+  if (!threads.length) {
+    body.innerHTML = `<div class="empty">${icon('threads', 'big')}<p>В этом канале нет веток.</p></div>`;
+    return;
+  }
+  body.innerHTML = threads
+    .map((t) => {
+      const owner = t.owner_id ? state.archive.user(t.owner_id) : null;
+      const ownerName = owner ? (owner.display_name || owner.global_name || owner.name) : '';
+      return `<a class="thread-row${t.id === ch.id ? ' current' : ''}" href="#c=${esc(t.id)}">
+        <div class="thread-row-name">${esc(t.name)}</div>
+        <div class="thread-row-meta">${owner ? `${avatarHTML(t.owner_id, ownerName, owner.avatar, 'tiny')}<span>${esc(ownerName)}</span><span class="dot">•</span>` : ''}<span>${count(t.message_count || 0, 'сообщение', 'сообщения', 'сообщений')}</span><span class="dot">•</span><span>${esc(fmt.shortDate(t.created_at))}</span></div>
+      </a>`;
+    })
+    .join('');
   hydrate(body);
 }
 
@@ -805,7 +861,11 @@ function closeSidebar() {
   $('#scrim').hidden = true;
 }
 
+const THEMES = ['midnight', 'dark', 'light'];
+const THEME_NAMES = { midnight: 'Полночь', dark: 'Тёмная', light: 'Светлая' };
+
 function applyTheme(theme) {
+  $('#btn-theme').title = `Тема: ${THEME_NAMES[theme]} (нажмите, чтобы сменить)`;
   document.documentElement.dataset.theme = theme;
   try { localStorage.setItem('archive-theme', theme); } catch { /* private mode */ }
 }
@@ -826,7 +886,7 @@ function setupApp() {
   document.querySelectorAll('[data-icon]').forEach((el) => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)));
   let theme = null;
   try { theme = localStorage.getItem('archive-theme'); } catch { /* ignore */ }
-  applyTheme(theme === 'light' ? 'light' : 'dark');
+  applyTheme(THEMES.includes(theme) ? theme : 'midnight');
 
   window.addEventListener('hashchange', route);
   $('#nav').addEventListener('click', (e) => {
@@ -839,8 +899,10 @@ function setupApp() {
   });
   $('#btn-menu').addEventListener('click', openSidebar);
   $('#scrim').addEventListener('click', closeSidebar);
-  $('#btn-home').addEventListener('click', () => { location.hash = ''; route(); });
-  $('#btn-theme').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'));
+  $('#btn-theme').addEventListener('click', () => {
+    const i = THEMES.indexOf(document.documentElement.dataset.theme);
+    applyTheme(THEMES[(i + 1) % THEMES.length]);
+  });
   $('#rail-open').addEventListener('click', () => $('#btn-close').click());
   $('#btn-close').addEventListener('click', () => {
     history.replaceState(null, '', location.pathname);
@@ -850,7 +912,9 @@ function setupApp() {
   $('#btn-pins').addEventListener('click', () => (state.panel === 'pins' ? closePanel() : showPins()));
   $('#btn-media').addEventListener('click', () => (state.panel === 'media' ? closePanel() : showMedia()));
   $('#btn-top').addEventListener('click', () => state.list?.showStart());
-  $('#btn-bottom').addEventListener('click', () => state.list?.showEnd());
+  $('#btn-latest').addEventListener('click', () => { state.list?.showEnd(); updateJumpbar(); });
+  $('#btn-threads').addEventListener('click', () => (state.panel === 'threads' ? closePanel() : showThreads()));
+  viewEl.addEventListener('scroll', () => requestAnimationFrame(updateJumpbar), { passive: true });
   $('#panel-close').addEventListener('click', closePanel);
   $('#date-jump').addEventListener('click', (e) => {
     if (e.target.id !== 'date-input') e.preventDefault();

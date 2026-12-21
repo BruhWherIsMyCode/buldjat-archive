@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" data-theme="dark">
+<html lang="ru" data-theme="midnight">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -44,13 +44,14 @@
         <button id="rail-open" class="rail-item rail-add" data-icon="plus" title="Открыть другой архив" aria-label="Открыть другой архив"></button>
       </nav>
       <div class="channels">
-      <header id="guild-header" class="guild"></header>
-      <nav id="nav" class="nav"></nav>
-      <footer class="sidebar-foot">
-        <button id="btn-home" class="foot-btn" data-icon="home">Об архиве</button>
-        <button id="btn-close" class="foot-btn" hidden>Другой архив</button>
-        <button id="btn-theme" class="foot-btn icon-only" data-icon="theme" title="Светлая / тёмная тема" aria-label="Сменить тему"></button>
-      </footer>
+        <header id="guild-header" class="guild"></header>
+        <nav id="nav" class="nav"></nav>
+        <footer class="user-panel">
+          <span class="up-icon" data-icon="museum"></span>
+          <div class="up-text"><div class="up-name">Архив</div><div id="up-sub" class="up-sub"></div></div>
+          <button id="btn-theme" class="icon-btn" data-icon="theme" title="Тема оформления" aria-label="Тема оформления"></button>
+          <button id="btn-close" class="icon-btn" data-icon="plus" title="Открыть другой архив" aria-label="Открыть другой архив"></button>
+        </footer>
       </div>
     </aside>
     <div id="scrim" class="scrim" hidden></div>
@@ -60,20 +61,30 @@
         <button id="btn-menu" class="icon-btn menu-btn" data-icon="menu" aria-label="Каналы"></button>
         <div id="topbar-title" class="topbar-title"></div>
         <div class="topbar-actions">
-          <button id="btn-top" class="icon-btn" data-icon="top" title="К началу канала" aria-label="К началу канала" hidden></button>
-          <button id="btn-bottom" class="icon-btn" data-icon="bottom" title="К концу канала" aria-label="К концу канала" hidden></button>
+          <button id="btn-threads" class="icon-btn" data-icon="threads" data-panel="threads" title="Ветки" aria-label="Ветки" hidden></button>
+          <button id="btn-pins" class="icon-btn" data-icon="pin" data-panel="pins" title="Закреплённые сообщения" aria-label="Закреплённые сообщения" hidden><span id="pins-count" class="badge"></span></button>
+          <button id="btn-media" class="icon-btn" data-icon="image" data-panel="media" title="Картинки канала" aria-label="Картинки канала" hidden></button>
           <label id="date-jump" class="icon-btn date-jump" data-icon="calendar" title="Перейти к дате" hidden>
             <input type="date" id="date-input" aria-label="Перейти к дате">
           </label>
-          <button id="btn-pins" class="icon-btn" data-icon="pin" data-panel="pins" title="Закреплённые сообщения" aria-label="Закреплённые сообщения" hidden><span id="pins-count" class="badge"></span></button>
-          <button id="btn-media" class="icon-btn" data-icon="image" data-panel="media" title="Картинки канала" aria-label="Картинки канала" hidden></button>
+          <button id="btn-top" class="icon-btn" data-icon="top" title="К началу канала" aria-label="К началу канала" hidden></button>
           <div class="search-box" data-icon="search">
-            <input type="search" id="search-input" placeholder="Поиск по архиву" aria-label="Поиск по архиву" autocomplete="off">
+            <input type="search" id="search-input" placeholder="Поиск" aria-label="Поиск по архиву" autocomplete="off">
           </div>
         </div>
       </header>
       <div class="content-row">
-        <section id="view" class="view" tabindex="-1"></section>
+        <div class="chat">
+          <section id="view" class="view" tabindex="-1"></section>
+          <div id="jumpbar" class="jumpbar" hidden>
+            <span>Вы просматриваете старые сообщения</span>
+            <button id="btn-latest">Перейти к последним сообщениям</button>
+          </div>
+          <div id="composer" class="composer" hidden>
+            <span class="composer-plus" data-icon="plus-circle"></span>
+            <span id="composer-text" class="composer-text"></span>
+          </div>
+        </div>
         <aside id="panel" class="panel" hidden>
           <header class="panel-head">
             <h2 id="panel-title"></h2>
