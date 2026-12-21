@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Архив Discord</title>
-  <meta name="description" content="Просмотр архивов Discord-каналов прямо в браузере: сообщения, форумы, ветки, картинки и закрепы.">
+  <meta name="description" content="Просмотр архивов Discord-каналов прямо в браузере.">
   <meta name="color-scheme" content="dark light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235865f2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M2 10l10-7 10 7Z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/app.css">
@@ -18,10 +18,10 @@
       <p class="lead">Откройте архив, который сохранил бот.</p>
 
       <label id="drop" class="drop" tabindex="0">
-        <input type="file" id="file-input" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+        <input type="file" id="file-input" multiple hidden>
         <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
         <span class="drop-title">Перетащите сюда zip-архив</span>
-        <span class="drop-sub">или нажмите, чтобы выбрать файл</span>
+        <span class="drop-sub">или нажмите, чтобы выбрать файл. Если архив пришёл частями, выберите все части сразу.</span>
       </label>
 
       <div id="landing-status" class="landing-status" role="status" aria-live="polite" hidden></div>

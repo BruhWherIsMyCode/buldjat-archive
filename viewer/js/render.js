@@ -185,9 +185,9 @@ function pollHTML(p) {
       const votes = a.votes || 0;
       const pct = total ? Math.round((votes / total) * 100) : 0;
       const emoji = a.emoji ? (a.emoji.id ? emojiImg(a.emoji.id, a.emoji.name, a.emoji.animated) : esc(a.emoji.name)) : '';
-      return `<div class="poll-a${votes === max && votes > 0 ? ' winner' : ''}"><div class="poll-bar" style="width:${pct}%"></div><span class="poll-text">${emoji} ${esc(a.text)}</span><span class="poll-votes">${count(votes, 'голос', 'голоса', 'голосов')} · ${pct}%</span></div>`;
+      return `<div class="poll-a${votes === max && votes > 0 ? ' winner' : ''}"><div class="poll-bar" style="width:${pct}%"></div><span class="poll-text">${emoji} ${esc(a.text)}</span><span class="poll-votes">${count(votes, 'голос', 'голоса', 'голосов')} - ${pct}%</span></div>`;
     })
-    .join('')}<div class="poll-hint">Всего ${count(total, 'голос', 'голоса', 'голосов')}${p.expires_at ? ` · завершён ${esc(fmt.dateTime(p.expires_at))}` : ''}</div></div>`;
+    .join('')}<div class="poll-hint">Всего ${count(total, 'голос', 'голоса', 'голосов')}${p.expires_at ? ` - завершён ${esc(fmt.dateTime(p.expires_at))}` : ''}</div></div>`;
 }
 
 function stickersHTML(list, archive) {

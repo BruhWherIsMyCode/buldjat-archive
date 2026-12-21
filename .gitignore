@@ -10,3 +10,6 @@ __pycache__/
 exports/
 samples/
 *.part
+
+# OneDrive sign-in (contains a refresh token)
+.onedrive_token.json

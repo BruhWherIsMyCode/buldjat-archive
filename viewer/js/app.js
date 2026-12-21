@@ -146,9 +146,35 @@ async function openFrom(makeSource, { fromUrl = false } = {}) {
   }
 }
 
-function openFile(file) {
-  if (!file) return;
-  openFrom(() => openZip(file));
+// The bot sends big archives as pieces: name.zip.001, name.zip.002 ...
+// Joining them as one Blob copies nothing, so this works for any size.
+function joinParts(files) {
+  if (files.length === 1 && !/\.\d{3}$/.test(files[0].name)) return { file: files[0], parts: 0 };
+  const parts = files.map((f) => {
+    const m = /^(.*)\.(\d{3})$/.exec(f.name);
+    return m ? { base: m[1], n: Number(m[2]), f } : null;
+  });
+  if (parts.some((x) => !x)) throw new Error('Выберите один zip-файл или все части архива (.001, .002 и так далее).');
+  if (new Set(parts.map((x) => x.base)).size > 1) throw new Error('Выбраны части разных архивов.');
+  parts.sort((a, b) => a.n - b.n);
+  parts.forEach((x, i) => {
+    if (x.n !== i + 1) throw new Error(`Не хватает части ${String(i + 1).padStart(3, '0')}.`);
+  });
+  return { file: new File(parts.map((x) => x.f), parts[0].base, { type: 'application/zip' }), parts: parts.length };
+}
+
+function openFiles(list) {
+  const files = [...(list || [])];
+  if (!files.length) return;
+  openFrom(async () => {
+    const { file, parts } = joinParts(files);
+    try {
+      return await openZip(file);
+    } catch (e) {
+      if (parts) throw new Error('Не получилось собрать архив из частей. Похоже, выбраны не все части.');
+      throw e;
+    }
+  });
 }
 
 async function fetchArchive(url) {
@@ -173,7 +199,7 @@ function setupLanding() {
   const input = $('#file-input');
   const drop = $('#drop');
   input.addEventListener('change', () => {
-    openFile(input.files[0]);
+    openFiles(input.files);
     input.value = ''; // so picking the same file again still fires "change"
   });
   $('#resume')?.addEventListener('click', () => { location.hash = '#home'; });
@@ -201,8 +227,7 @@ function setupLanding() {
     if (landing.hidden) return;
     e.preventDefault();
     drop.classList.remove('over');
-    const file = e.dataTransfer?.files?.[0];
-    if (file) openFile(file);
+    openFiles(e.dataTransfer?.files);
   });
 
   const params = new URLSearchParams(location.search);
@@ -219,7 +244,7 @@ function start(archive, fromUrl) {
   state.ctx = mdContext(archive);
   state.positions = new Map();
   search.reset();
-  document.title = `${archive.guild.name} · Архив`;
+  document.title = `${archive.guild.name} - Архив`;
   renderSidebar();
   if (location.hash.length > 1) route();
   else if (fromUrl) {
@@ -277,7 +302,7 @@ function channelItem(c) {
   const countLabel = isForum
     ? count(threads.length, 'пост', 'поста', 'постов')
     : count(c.message_count || 0, 'сообщение', 'сообщения', 'сообщений');
-  let html = `<a class="ch" href="#c=${esc(c.id)}" data-id="${esc(c.id)}" title="${esc(`${TYPE_LABEL[c.type] || 'Канал'} · ${countLabel}`)}">${icon(CHANNEL_ICON[c.type] || 'text')}<span class="ch-name">${esc(c.name)}</span></a>`;
+  let html = `<a class="ch" href="#c=${esc(c.id)}" data-id="${esc(c.id)}" title="${esc(`${TYPE_LABEL[c.type] || 'Канал'} - ${countLabel}`)}">${icon(CHANNEL_ICON[c.type] || 'text')}<span class="ch-name">${esc(c.name)}</span></a>`;
   if (!isForum && threads.length) {
     html += `<div class="threads">${threads
       .map((t) => `<a class="ch thread" href="#c=${esc(t.id)}" data-id="${esc(t.id)}">${icon('thread')}<span class="ch-name">${esc(t.name)}</span></a>`)
@@ -384,7 +409,7 @@ function showHome() {
           if (c.type === 'forum' || c.type === 'media') meta.push(count(threads.length, 'пост', 'поста', 'постов'));
           else if (threads.length) meta.push(count(threads.length, 'ветка', 'ветки', 'веток'));
           meta.push(count(msgs, 'сообщение', 'сообщения', 'сообщений'));
-          return `<li><a class="ov-ch" href="#c=${esc(c.id)}">${icon(CHANNEL_ICON[c.type] || 'text')}<span>${esc(c.name)}</span><span class="ov-meta">${meta.join(' · ')}</span></a></li>`;
+          return `<li><a class="ov-ch" href="#c=${esc(c.id)}">${icon(CHANNEL_ICON[c.type] || 'text')}<span>${esc(c.name)}</span><span class="ov-meta">${meta.join(' - ')}</span></a></li>`;
         })
         .join('');
       return `${g.category ? `<h3 class="ov-cat">${esc(g.category.name)}</h3>` : ''}<ul class="ov-list">${items}</ul>`;
@@ -408,7 +433,7 @@ function showHome() {
     <div class="ov-stats">
       <div class="stat"><b>${num(stats.channels ?? a.topChannels.length)}</b><span>${plainPlural(stats.channels, 'канал и ветка', 'канала и ветки', 'каналов и веток')}</span></div>
       <div class="stat"><b>${num(stats.messages)}</b><span>${plainPlural(stats.messages, 'сообщение', 'сообщения', 'сообщений')}</span></div>
-      <div class="stat"><b>${num(stats.files)}</b><span>${plainPlural(stats.files, 'файл', 'файла', 'файлов')} · ${fileSize(stats.bytes)}</span></div>
+      <div class="stat"><b>${num(stats.files)}</b><span>${plainPlural(stats.files, 'файл', 'файла', 'файлов')} - ${fileSize(stats.bytes)}</span></div>
       <div class="stat"><b>${num(Object.keys(a.users).length)}</b><span>${plainPlural(Object.keys(a.users).length, 'участник', 'участника', 'участников')}</span></div>
     </div>
     ${notes.join('')}
@@ -454,8 +479,8 @@ function introHTML(ch) {
       <div class="intro-icon">${icon(CHANNEL_ICON[ch.type])}</div>
       <h2>${esc(ch.name)}</h2>
       ${ch.type === 'forum_post' ? `<div class="post-tags">${tagsHTML(null, ch)}</div>` : ''}
-      <p>${owner ? `Автор: <strong>${esc(owner)}</strong> · ` : ''}${ch.type === 'forum_post' ? 'пост создан' : 'ветка создана'} ${esc(fmt.day(ch.created_at))}${ch.locked ? ' · закрыта' : ''}</p>
-    </div>`;
+        <p>${owner ? `Автор: <strong>${esc(owner)}</strong> - ` : ''}${ch.type === 'forum_post' ? 'пост создан' : 'ветка создана'} ${esc(fmt.day(ch.created_at))}${ch.locked ? ' - закрыта' : ''}</p>
+      </div>`;
   }
   return `<div class="intro">
     <div class="intro-icon">${icon(CHANNEL_ICON[ch.type] || 'text')}</div>
@@ -735,7 +760,7 @@ async function showLightboxItem() {
   if (lb.items[lb.index] !== item) return;
   if (url) img.src = url;
   const author = item.author ? state.archive.displayName(item.author) : '';
-  $('#lb-caption').textContent = [item.name, author, item.date ? fmt.dateTime(item.date) : ''].filter(Boolean).join(' · ');
+  $('#lb-caption').textContent = [item.name, author, item.date ? fmt.dateTime(item.date) : ''].filter(Boolean).join(' - ');
   $('#lb-counter').textContent = lb.items.length > 1 ? `${lb.index + 1} / ${lb.items.length}` : '';
   const dl = $('#lb-download');
   dl.download = item.name || 'image';

@@ -8,12 +8,12 @@ The `exporter/` folder has a py-cord bot with an `/archive` command. It runs on 
 
 Open <https://discord.com/developers/applications>, click **New Application** and give it a name. On the **Bot** page, click **Reset Token** and copy the token. Keep it secret, because anyone with the token controls the bot. Lower on the Bot page, under **Privileged Gateway Intents**, turn on **Message Content Intent**. Without it the bot receives messages with empty text.
 
-Next, open **OAuth2 → URL Generator**. Tick the scopes `bot` and `applications.commands`. Then tick the permissions View Channels, Read Message History, Send Messages and Manage Threads. The bot uses Send Messages to post its progress in the channel where someone ran `/archive`. It needs Manage Threads only to read private threads. Public threads and forum posts work without it.
+Next, open **OAuth2 → URL Generator**. Tick the scopes `bot` and `applications.commands`. Then tick the permissions View Channels, Read Message History and Manage Threads. The bot needs Manage Threads only to read private threads. Public threads and forum posts work without it. The bot does not post in the server, so it needs no permission to send messages there.
 
-You can also use this link with your application ID filled in. It asks for the same four permissions.
+You can also use this link with your application ID filled in. It asks for the same three permissions.
 
 ```
-https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=17179937792
+https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+applications.commands&permissions=17179935744
 ```
 
 An admin with the Manage Server permission opens the link and adds the bot to the server. The bot can only export channels its role can see. The export skips hidden channels and lists them in its warnings.
@@ -38,7 +38,35 @@ Start the bot:
 python main.py bot
 ```
 
-In Discord, type `/archive` and pick a channel, a forum or a category. If you pick the **Музей** category, the bot exports every channel in it with all threads and forum posts. Only members with Manage Server see the command. The bot posts a progress message and edits it as it goes. When it finishes, the zip is in the `exports/` folder next to `exporter/`. You can change that folder with `ARCHIVE_DIR` in `.env`. The bot runs one export at a time.
+In Discord, type `/archive` and pick a channel, a forum or a category. If you pick the **Музей** category, the bot exports every channel in it with all threads and forum posts.
+
+Only members with the Administrator permission and the users listed in `ALLOWED_USER_IDS` in `.env` can run the command. The list is empty by default. Other members see the command, but the bot answers them with "Нет доступа." and only they can see that reply. If the bot cannot see or read the channel you picked, it answers "Не вижу канала!".
+
+Before it starts, the bot checks that it can message you in DMs, and it delivers nothing during that check. If your DMs are closed, the bot tells you so and does not export. If they are open, the bot posts nothing in the server. It exports one channel at a time. If someone runs `/archive` while another export is going, the bot tells them how many archives are ahead and starts theirs when those finish. A channel that is already waiting cannot be added twice.
+
+An archive up to 9 MB arrives in your DMs as a file, because Discord limits bot uploads to 10 MB. `DM_LIMIT_MB` changes that size. A bigger archive goes to OneDrive, and you get one DM with a link that works for 24 hours. If OneDrive is not set up or the upload fails, the DM gives the archive size instead and the zip stays in the `exports/` folder next to `exporter/`. The bot also keeps every zip there, and `ARCHIVE_DIR` in `.env` changes that folder.
+
+### Big archives on OneDrive
+
+The bot can upload archives that are too big for DMs to a Microsoft 365 OneDrive and DM one message with a download link. The link works for anyone who has it, is view-only and stops working after 24 hours (`ONEDRIVE_LINK_HOURS` changes that). Microsoft does not let the bot put a password on a link in a work OneDrive, so if you want one, add it in OneDrive's Share dialog yourself.
+
+OneDrive keeps one archive per channel, named after the channel and its ID. When someone runs `/archive` on a channel that already has an archive there, the bot does not export again. It sends a new 24-hour link to that archive and says when the archive was made. To make a new archive and replace the old one, run `/archive` with `заново: True`.
+
+To set it up, a Microsoft 365 admin registers an app once. Open <https://entra.microsoft.com> and go to **Applications → App registrations → New registration**. Name it `Discord Archive Bot`, keep "Single tenant only", leave the redirect URI empty and click **Register**. Copy the **Application (client) ID** and the **Directory (tenant) ID** from the Overview page into `.env` as `MS_CLIENT_ID` and `MS_TENANT_ID`. Under **Authentication**, set **Allow public client flows** to **Yes** and save. Under **API permissions**, add the Microsoft Graph delegated permissions `Files.ReadWrite` and `offline_access`, then click **Grant admin consent**. The bot acts as the account that signs in, so it can only reach that account's OneDrive.
+
+Then sign in once:
+
+```bash
+python main.py onedrive-login
+```
+
+The command prints a code and a web address. Open the address, enter the code and sign in. The bot keeps the sign-in in `exporter/.onedrive_token.json`, which git ignores. Archives go to the `Discord archives` folder (`ONEDRIVE_FOLDER` changes it), and `ONEDRIVE_LINK_DAYS` makes the links stop working after that many days. If the upload fails, the bot DMs the archive size instead and keeps the zip on the PC.
+
+To upload an archive you already have and get its link, run the command below. It reads the channel from the zip and uses the same name the bot uses, so `/archive` finds the file later.
+
+```bash
+python main.py upload ../exports/archive.zip
+```
 
 You can also export by channel or category ID without the slash command:
 
@@ -65,11 +93,11 @@ cd viewer
 python -m http.server 8000
 ```
 
-Then open <http://localhost:8000> and click **Посмотреть пример**. The site loads `viewer/demo/demo.zip`, which holds fake data from `tools/fake_export.py`.
+Then open <http://localhost:8000>. To see the demo archive with fake data from `tools/fake_export.py`, open <http://localhost:8000/?archive=demo/demo.zip>.
 
 ## Share the archive
 
-The site does not include the zip, so you have to upload it somewhere else. GitHub Releases on the same repository is free, public and takes files up to 2 GB. Google Drive, Mega and Yandex Disk work as well. Members download the zip and open it on the site. They can also open a folder they unpacked the zip into.
+The site does not include the zip, so you have to upload it somewhere else. GitHub Releases on the same repository is free, public and takes files up to 2 GB. Google Drive, Mega and Yandex Disk work as well. Members download the zip and open it on the site. If you share the 8 MB pieces the bot sent, members need to download all of them and select them together.
 
 An archive under 100 MB fits in the repository, because GitHub limits single files to 100 MB. Put it in `viewer/`, for example as `viewer/muzei.zip`, and share `https://<site>/?archive=muzei.zip`. That link opens the archive at once, with no download step. `?archive=` also accepts a full URL, but only from hosts that allow downloads from other sites.
 
