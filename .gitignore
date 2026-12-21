@@ -1,0 +1,12 @@
+# secrets
+.env
+
+# local Python environment
+.venv/
+__pycache__/
+*.pyc
+
+# export output and test samples (archives contain members' messages)
+exports/
+samples/
+*.part
