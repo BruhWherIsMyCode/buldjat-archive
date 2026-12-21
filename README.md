@@ -46,21 +46,27 @@ Before it starts, the bot checks that it can message you in DMs, and it delivers
 
 An archive up to 9 MB arrives in your DMs as a file, because Discord limits bot uploads to 10 MB. `DM_LIMIT_MB` changes that size. A bigger archive goes to OneDrive, and you get one DM with a link that works for 24 hours. If OneDrive is not set up or the upload fails, the DM gives the archive size instead and the zip stays in the `exports/` folder next to `exporter/`. The bot also keeps every zip there, and `ARCHIVE_DIR` in `.env` changes that folder.
 
-### Big archives on OneDrive
+### Big archives on SharePoint
 
-The bot can upload archives that are too big for DMs to a Microsoft 365 OneDrive and DM one message with a download link. The link works for anyone who has it, is view-only and stops working after 24 hours (`ONEDRIVE_LINK_HOURS` changes that). Microsoft does not let the bot put a password on a link in a work OneDrive, so if you want one, add it in OneDrive's Share dialog yourself.
+The bot can upload archives that are too big for DMs to a SharePoint site in Microsoft 365 and DM one message with a download link. The bot signs in as its own app, so neither the link nor the file carries anyone's name. The app can reach only the one site you grant it. The link works for anyone who has it, is view-only and stops working after 24 hours (`ONEDRIVE_LINK_HOURS` changes that). Microsoft does not let an app put a password on a link, so if you want one, add it in SharePoint's Share dialog yourself.
 
-OneDrive keeps one archive per channel, named after the channel and its ID. When someone runs `/archive` on a channel that already has an archive there, the bot does not export again. It sends a new 24-hour link to that archive and says when the archive was made. To make a new archive and replace the old one, run `/archive` with `заново: True`.
+The site keeps one archive per channel, named after the channel and its ID. When someone runs `/archive` on a channel that already has an archive there, the bot does not export again. It sends a new 24-hour link to that archive and says when the archive was made. To make a new archive and replace the old one, run `/archive` with `заново: True`.
 
-To set it up, a Microsoft 365 admin registers an app once. Open <https://entra.microsoft.com> and go to **Applications → App registrations → New registration**. Name it `Discord Archive Bot`, keep "Single tenant only", leave the redirect URI empty and click **Register**. Copy the **Application (client) ID** and the **Directory (tenant) ID** from the Overview page into `.env` as `MS_CLIENT_ID` and `MS_TENANT_ID`. Under **Authentication**, set **Allow public client flows** to **Yes** and save. Under **API permissions**, add the Microsoft Graph delegated permissions `Files.ReadWrite` and `offline_access`, then click **Grant admin consent**. The bot acts as the account that signs in, so it can only reach that account's OneDrive.
+A Microsoft 365 admin sets this up once, in four steps.
 
-Then sign in once:
+First, create the site. In the SharePoint admin center, open **Sites → Active sites → Create → Communication site** and give it a neutral name such as `archive`. Then open the site in **Active sites**, and under **Settings → External file sharing** choose **Anyone**. Put the site address, for example `https://yourtenant.sharepoint.com/sites/archive`, into `.env` as `SHAREPOINT_SITE`.
+
+Second, register the app. Open <https://entra.microsoft.com> and go to **Applications → App registrations → New registration**. Name it `Discord Archive Bot`, keep "Single tenant only", leave the redirect URI empty and click **Register**. Copy the **Application (client) ID** and the **Directory (tenant) ID** from the Overview page into `.env` as `MS_CLIENT_ID` and `MS_TENANT_ID`. Under **Authentication**, set **Allow public client flows** to **Yes** and save, because the grant step below signs in with a code.
+
+Third, give the app its permissions. Under **Certificates & secrets**, create a client secret and copy its **Value** into `.env` as `MS_CLIENT_SECRET`. The secret expires after the time you pick, and the bot stops uploading until you put a new one in `.env`. Under **API permissions**, add the Microsoft Graph **application** permission `Sites.Selected` and the **delegated** permission `Sites.FullControl.All`, then click **Grant admin consent**. `Sites.Selected` alone gives the app access to no site at all. The delegated permission is only for the next step.
+
+Fourth, grant the app access to the one site. Run this once and sign in with the code it prints, as an admin of the site:
 
 ```bash
-python main.py onedrive-login
+python main.py sharepoint-grant
 ```
 
-The command prints a code and a web address. Open the address, enter the code and sign in. The bot keeps the sign-in in `exporter/.onedrive_token.json`, which git ignores. Archives go to the `Discord archives` folder (`ONEDRIVE_FOLDER` changes it), and `ONEDRIVE_LINK_DAYS` makes the links stop working after that many days. If the upload fails, the bot DMs the archive size instead and keeps the zip on the PC.
+The command gives the app write access to `SHAREPOINT_SITE` and does not save your sign-in. After that you can remove the delegated `Sites.FullControl.All` permission from the app again. Archives go to the `Discord archives` folder of the site's documents (`ONEDRIVE_FOLDER` changes it). If an upload fails, the bot DMs the archive size instead and keeps the zip on the PC.
 
 To upload an archive you already have and get its link, run the command below. It reads the channel from the zip and uses the same name the bot uses, so `/archive` finds the file later.
 

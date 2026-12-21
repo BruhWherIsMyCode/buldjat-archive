@@ -13,14 +13,13 @@ Settings come from environment variables or a .env file next to this script:
     DM_LIMIT_MB     archives up to this size are sent to DMs as a file
                     (default: 9, because Discord limits bot uploads to 10 MB)
     VIEWER_URL      optional, printed into README.txt inside each archive
-    MS_TENANT_ID, MS_CLIENT_ID
-                    optional: upload bigger archives to your Microsoft 365
-                    OneDrive and DM a link (see README). Sign in once with
-                    "python main.py onedrive-login".
-    ONEDRIVE_FOLDER folder in OneDrive for the archives (default: Discord archives)
+    MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, SHAREPOINT_SITE
+                    optional: upload bigger archives to a SharePoint site as the
+                    bot's own app and DM a link (see README)
+    ONEDRIVE_FOLDER folder in the site's documents (default: Discord archives)
     ONEDRIVE_LINK_HOURS  links stop working after this many hours (default: 24)
 
-    python main.py onedrive-login            sign in to OneDrive once
+    python main.py sharepoint-grant          one-time: let the app write to the site
     python main.py upload <file.zip>         upload an existing archive, print its link
 """
 
@@ -40,7 +39,7 @@ import discord
 from discord.http import Route
 
 from archiver import EXPORTABLE, Exporter, Stats, safe_name
-from onedrive import NotSignedIn, OneDrive
+from onedrive import AppAuth, SiteDrive, admin_token, get_site_id, grant_write
 
 HERE = Path(__file__).resolve().parent
 log = logging.getLogger("bot")
@@ -121,13 +120,18 @@ def dm_limit() -> int:
     return int(float(os.environ.get("DM_LIMIT_MB", "9")) * 1024 * 1024)
 
 
-def onedrive() -> Optional[OneDrive]:
-    tenant = os.environ.get("MS_TENANT_ID", "").strip()
-    client = os.environ.get("MS_CLIENT_ID", "").strip()
-    if not (tenant and client):
+def ms_settings() -> dict:
+    return {k: os.environ.get(k, "").strip() for k in ("MS_TENANT_ID", "MS_CLIENT_ID", "MS_CLIENT_SECRET", "SHAREPOINT_SITE")}
+
+
+def onedrive() -> Optional[SiteDrive]:
+    """The SharePoint site library the bot uploads to, or None if it is not set up."""
+    cfg = ms_settings()
+    if not all(cfg.values()):
         return None
     folder = os.environ.get("ONEDRIVE_FOLDER", "").strip() or "Discord archives"
-    return OneDrive(tenant, client, HERE / ".onedrive_token.json", folder)
+    auth = AppAuth(cfg["MS_TENANT_ID"], cfg["MS_CLIENT_ID"], cfg["MS_CLIENT_SECRET"])
+    return SiteDrive(auth, cfg["SHAREPOINT_SITE"], folder)
 
 
 def link_hours() -> float:
@@ -135,12 +139,12 @@ def link_hours() -> float:
 
 
 def drive_name(channel: discord.abc.GuildChannel) -> str:
-    """One file per channel on OneDrive, so a channel's archive can be found again."""
+    """One file per channel on SharePoint, so a channel's archive can be found again."""
     return f"{safe_name(channel.name, 'channel')}_{channel.id}.zip"
 
 
 def drive_name_of_zip(path: Path) -> Optional[str]:
-    """The OneDrive name for an existing archive, read from its manifest."""
+    """The SharePoint name for an existing archive, read from its manifest."""
     try:
         with zipfile.ZipFile(path) as z:
             manifest = json.loads(z.read("manifest.json"))
@@ -161,7 +165,7 @@ def upload_logger(name: str):
         pct = done * 100 // total
         if pct >= last["pct"] + 10 or done == total:
             last["pct"] = pct
-            log.info("Uploading %s to OneDrive: %d%% of %s", name, pct, human_size(total))
+            log.info("Uploading %s to SharePoint: %d%% of %s", name, pct, human_size(total))
 
     return progress
 
@@ -225,7 +229,7 @@ def run_bot(token: str) -> None:
             ],
         ),
         refresh: discord.Option(
-            bool, "Сделать архив заново, даже если он уже есть на OneDrive", name="заново", default=False,
+            bool, "Сделать архив заново, даже если он уже загружен", name="заново", default=False,
         ),
     ) -> None:
         # Only the person who ran the command sees these replies.
@@ -277,17 +281,17 @@ def run_bot(token: str) -> None:
         name = drive_name(channel)
         hours = link_hours()
 
-        # An archive of this channel is already on OneDrive: send a new link to it.
+        # An archive of this channel is already on SharePoint: send a new link to it.
         if drive and not refresh:
             try:
                 item = await drive.find(name)
             except Exception:
-                log.exception("OneDrive lookup of %s failed", name)
+                log.exception("SharePoint lookup of %s failed", name)
                 item = None
             if item:
                 url = await drive.share_link(item["id"], hours)
                 made = dt.datetime.fromisoformat(item["lastModifiedDateTime"].replace("Z", "+00:00")).astimezone()
-                log.info("Reusing %s from OneDrive: %s", name, url)
+                log.info("Reusing %s from SharePoint: %s", name, url)
                 await dm.send(f"Архив «{channel.name}» от {made:%d.%m.%Y %H:%M}, {human_size(item.get('size', 0))}, "
                               f"ссылка на {hours:g} ч: {url}")
                 return
@@ -306,7 +310,7 @@ def run_bot(token: str) -> None:
             except discord.HTTPException as e:
                 if e.status != 413:  # 413: Discord says the file is too big after all
                     raise
-                log.info("Discord refused %s as too large, trying OneDrive", zip_path.name)
+                log.info("Discord refused %s as too large, trying SharePoint", zip_path.name)
 
         if drive:
             try:
@@ -315,7 +319,7 @@ def run_bot(token: str) -> None:
                 await dm.send(f"Архив «{channel.name}», {human_size(size)}, ссылка на скачивание действительна в течении {hours:g} часов. \n{url}")
                 return
             except Exception:
-                log.exception("OneDrive upload of %s failed", zip_path.name)
+                log.exception("SharePoint upload of %s failed", zip_path.name)
         log.info("%s is %s and could not be sent; kept in %s", zip_path.name, human_size(size), zip_path.parent)
         await dm.send(f"Не удалось отправить архив.")
 
@@ -358,30 +362,37 @@ def run_export(token: str, ids: list[int], keep_folder: bool) -> int:
     return result["code"]
 
 
-def run_onedrive_login() -> int:
-    drive = onedrive()
-    if not drive:
-        print("Set MS_TENANT_ID and MS_CLIENT_ID in exporter/.env first (see README).", file=sys.stderr)
+def run_sharepoint_grant() -> int:
+    """One-time: an admin of the site signs in and gives the app write access to it."""
+    cfg = ms_settings()
+    missing = [k for k in ("MS_TENANT_ID", "MS_CLIENT_ID", "SHAREPOINT_SITE") if not cfg[k]]
+    if missing:
+        print(f"Set {', '.join(missing)} in exporter/.env first (see README).", file=sys.stderr)
         return 2
-    print(f"Signed in as {drive.login()}. The bot can now upload to OneDrive.")
+    print("Sign in as an admin of the SharePoint site. This login is used once and not saved.")
+    token = admin_token(cfg["MS_TENANT_ID"], cfg["MS_CLIENT_ID"], ["Sites.FullControl.All"])
+
+    async def grant() -> None:
+        site_id = await get_site_id(token, cfg["SHAREPOINT_SITE"])
+        result = await grant_write(token, site_id, cfg["MS_CLIENT_ID"], "Discord Archive Bot")
+        print(f"Done: the app can now write to {cfg['SHAREPOINT_SITE']} (roles: {', '.join(result.get('roles', []))}).")
+
+    asyncio.run(grant())
     return 0
 
 
 def run_upload(path: Path) -> int:
     drive = onedrive()
     if not drive:
-        print("Set MS_TENANT_ID and MS_CLIENT_ID in exporter/.env first (see README).", file=sys.stderr)
+        print("Set MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET and SHAREPOINT_SITE in exporter/.env (see README).",
+              file=sys.stderr)
         return 2
     if not path.is_file():
         print(f"No such file: {path}", file=sys.stderr)
         return 2
-    try:
-        name = drive_name_of_zip(path) or path.name
-        print(f"Uploading as {drive.folder}/{name}")
-        url = asyncio.run(drive.upload_and_share(path, link_hours(), upload_logger(path.name), name=name))
-    except NotSignedIn as e:
-        print(e, file=sys.stderr)
-        return 2
+    name = drive_name_of_zip(path) or path.name
+    print(f"Uploading as {drive.folder}/{name}")
+    url = asyncio.run(drive.upload_and_share(path, link_hours(), upload_logger(path.name), name=name))
     print(f"\nLink: {url}")
     return 0
 
@@ -400,13 +411,13 @@ def main() -> int:
     exp = sub.add_parser("export", help="export the given channel or category ids, then exit")
     exp.add_argument("ids", nargs="+", type=int)
     exp.add_argument("--keep-folder", action="store_true", help="keep the unzipped folder too")
-    sub.add_parser("onedrive-login", help="sign in to OneDrive once, so the bot can upload big archives")
-    up = sub.add_parser("upload", help="upload an existing archive to OneDrive and print its link")
+    sub.add_parser("sharepoint-grant", help="one-time: let the app write to the SharePoint site")
+    up = sub.add_parser("upload", help="upload an existing archive to SharePoint and print its link")
     up.add_argument("file", type=Path)
     args = parser.parse_args()
 
-    if args.cmd == "onedrive-login":
-        return run_onedrive_login()
+    if args.cmd == "sharepoint-grant":
+        return run_sharepoint_grant()
     if args.cmd == "upload":
         return run_upload(args.file)
 
