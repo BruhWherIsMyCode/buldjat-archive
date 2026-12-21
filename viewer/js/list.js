@@ -125,6 +125,28 @@ export class MessageList {
     return this.showIndex(lo, { block: 'start' });
   }
 
+  // Where the reader is: the first visible message and how far it is scrolled past.
+  position() {
+    const { scrollTop, scrollHeight, clientHeight } = this.sc;
+    const atEnd = this.end >= this.msgs.length && scrollHeight - scrollTop - clientHeight < 80;
+    const top = this.sc.getBoundingClientRect().top;
+    for (const el of this.body.querySelectorAll('.msg')) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > top) return { id: el.dataset.id, offset: r.top - top, atEnd };
+    }
+    return { id: null, offset: 0, atEnd: true };
+  }
+
+  restore(pos) {
+    const i = pos.id ? this.indexOf(pos.id) : -1;
+    if (pos.atEnd || i < 0) {
+      this.showEnd();
+      return;
+    }
+    this.showIndex(i, { highlight: false, block: 'start' });
+    this.sc.scrollTop -= pos.offset;
+  }
+
   check() {
     if (this.busy) return;
     this.busy = true;

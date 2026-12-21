@@ -168,10 +168,8 @@ class Exporter:
             await self._flush_downloads()
 
         if self._private_skipped:
-            names = ", ".join(f"#{n}" for n in self._private_skipped)
             self._warn(
-                f"Закрытые архивные ветки не сохранены ({names}): боту нужно право «Управлять ветками». "
-                "Если таких веток нет, это можно игнорировать."
+                f"Закрытые архивные ветки не сохранены. Боту нужно право «Управлять ветками». "
             )
         self._write_json("manifest.json", self._manifest(guild_icon))
         self._write_readme()

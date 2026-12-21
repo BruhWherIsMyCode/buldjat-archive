@@ -15,7 +15,7 @@
     <main class="landing-card">
       <svg class="landing-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M2 10l10-7 10 7Z"/></svg>
       <h1>Архив Discord</h1>
-      <p class="lead">Откройте архив, который сохранил бот, и читайте каналы как раньше: сообщения, форумы, ветки, картинки и закреплённые сообщения.</p>
+      <p class="lead">Откройте архив, который сохранил бот.</p>
 
       <label id="drop" class="drop" tabindex="0">
         <input type="file" id="file-input" accept=".zip,application/zip,application/x-zip-compressed" hidden>
@@ -25,21 +25,14 @@
       </label>
 
       <div id="landing-status" class="landing-status" role="status" aria-live="polite" hidden></div>
-
-      <p class="privacy">Архив никуда не загружается. Он открывается прямо в браузере, на вашем устройстве, поэтому даже большой файл открывается быстро.</p>
-
-      <p class="landing-links">
-        <a href="?archive=demo/demo.zip">Посмотреть пример</a>
-        <span aria-hidden="true">·</span>
-        <label class="link-like">Открыть распакованную папку<input type="file" id="folder-input" webkitdirectory hidden></label>
-      </p>
+      <button id="resume" class="resume-btn" hidden></button>
     </main>
   </div>
 
   <div id="app" class="app" hidden>
     <aside id="sidebar" class="sidebar" aria-label="Каналы">
       <nav class="rail" aria-label="Сервер">
-        <a id="rail-home" class="rail-item" href="#" title="Об архиве"></a>
+        <a id="rail-home" class="rail-item" href="#home" title="Об архиве"></a>
         <div class="rail-sep"></div>
         <button id="rail-open" class="rail-item rail-add" data-icon="plus" title="Открыть другой архив" aria-label="Открыть другой архив"></button>
       </nav>
@@ -48,7 +41,7 @@
         <nav id="nav" class="nav"></nav>
         <footer class="user-panel">
           <span class="up-icon" data-icon="museum"></span>
-          <div class="up-text"><div class="up-name">Архив</div><div id="up-sub" class="up-sub"></div></div>
+          <div class="up-text"><div class="up-name">Архив</div></div>
           <button id="btn-theme" class="icon-btn" data-icon="theme" title="Тема оформления" aria-label="Тема оформления"></button>
           <button id="btn-close" class="icon-btn" data-icon="plus" title="Открыть другой архив" aria-label="Открыть другой архив"></button>
         </footer>
@@ -68,8 +61,11 @@
             <input type="date" id="date-input" aria-label="Перейти к дате">
           </label>
           <button id="btn-top" class="icon-btn" data-icon="top" title="К началу канала" aria-label="К началу канала" hidden></button>
-          <div class="search-box" data-icon="search">
-            <input type="search" id="search-input" placeholder="Поиск" aria-label="Поиск по архиву" autocomplete="off">
+          <div id="search-box" class="search-box">
+            <div class="sb-chips"></div>
+            <input type="text" id="search-input" placeholder="Поиск" aria-label="Поиск по архиву" autocomplete="off" spellcheck="false">
+            <span class="sb-icon" data-icon="search"></span>
+            <div id="search-pop" class="search-pop" hidden></div>
           </div>
         </div>
       </header>
@@ -110,6 +106,7 @@
     </div>
   </div>
 
+  <div id="filters-modal" class="modal-backdrop" hidden></div>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript><p class="noscript">Для работы просмотрщика нужен JavaScript.</p></noscript>
 </body>

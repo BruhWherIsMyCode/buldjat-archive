@@ -209,7 +209,7 @@ class FakeServer:
             "tts": False, "mention_everyone": False, "mentions": [], "mention_roles": [],
             "attachments": [], "embeds": [], "pinned": False, "type": 0, "flags": 0,
         }
-        if member and not extra.get("webhook_id"):
+        if member and not extra.get("webhook_id") and "author" not in extra:
             data["member"] = member
         data.update(extra)
         self.messages.setdefault(int(channel_id), []).append(data)

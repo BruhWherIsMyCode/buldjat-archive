@@ -3,7 +3,8 @@ import { Archive } from './archive.js';
 import { MessageList } from './list.js';
 import { messageHTML, mdContext, avatarHTML, snippet, authorOf } from './render.js';
 import { markdown, plainText, emojiImg } from './markdown.js';
-import { esc, fmt, count, num, fileSize, debounce } from './util.js';
+import { initSearch } from './search.js';
+import { esc, fmt, count, num, fileSize } from './util.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -132,12 +133,12 @@ function setStatus(text, kind = 'info') {
   statusEl.textContent = text || '';
 }
 
-async function openFrom(makeSource) {
+async function openFrom(makeSource, { fromUrl = false } = {}) {
   setStatus('Открываю архив…');
   try {
     const source = await makeSource();
     const archive = await Archive.open(source);
-    start(archive);
+    start(archive, fromUrl);
     setStatus('');
   } catch (e) {
     console.error(e);
@@ -171,20 +172,24 @@ async function fetchArchive(url) {
 function setupLanding() {
   const input = $('#file-input');
   const drop = $('#drop');
-  input.addEventListener('change', () => openFile(input.files[0]));
+  input.addEventListener('change', () => {
+    openFile(input.files[0]);
+    input.value = ''; // so picking the same file again still fires "change"
+  });
+  $('#resume')?.addEventListener('click', () => { location.hash = '#home'; });
   drop.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       input.click();
     }
   });
-  $('#folder-input').addEventListener('change', (e) => {
+  $('#folder-input')?.addEventListener('change', (e) => {
     const files = [...e.target.files];
     if (files.length) openFrom(async () => new FolderSource(files));
   });
 
   window.addEventListener('dragover', (e) => {
-    if (!state.archive) {
+    if (!landing.hidden) {
       e.preventDefault();
       drop.classList.add('over');
     }
@@ -193,7 +198,7 @@ function setupLanding() {
     if (!e.relatedTarget) drop.classList.remove('over');
   });
   window.addEventListener('drop', (e) => {
-    if (state.archive) return;
+    if (landing.hidden) return;
     e.preventDefault();
     drop.classList.remove('over');
     const file = e.dataTransfer?.files?.[0];
@@ -202,34 +207,54 @@ function setupLanding() {
 
   const params = new URLSearchParams(location.search);
   const remote = params.get('archive');
-  if (remote) openFrom(async () => openZip(await fetchArchive(remote)));
+  if (remote) openFrom(async () => openZip(await fetchArchive(remote)), { fromUrl: true });
 }
 
 // ------------------------------------------------------------------- start
 
-function start(archive) {
+function start(archive, fromUrl) {
+  setCurrent(null);
+  closePanel();
   state.archive = archive;
   state.ctx = mdContext(archive);
+  state.positions = new Map();
+  search.reset();
   document.title = `${archive.guild.name} · Архив`;
-  landing.hidden = true;
-  app.hidden = false;
   renderSidebar();
-  route();
+  if (location.hash.length > 1) route();
+  else if (fromUrl) {
+    history.replaceState(null, '', '#home');
+    route();
+  } else {
+    // Opened from the start page: keep the start page as its own history entry,
+    // so Back returns to it and Forward comes back to the archive.
+    location.hash = '#home';
+  }
+}
+
+function showLanding() {
+  setCurrent(null);
+  closePanel();
+  app.hidden = true;
+  landing.hidden = false;
+  const resume = $('#resume');
+  if (resume && state.archive) {
+    resume.hidden = false;
+    resume.textContent = `Вернуться к архиву «${state.archive.guild.name}»`;
+  }
 }
 
 function renderSidebar() {
   const a = state.archive;
   const g = a.guild;
-  $('#guild-header').innerHTML = `<span class="guild-name">${esc(g.name)}</span>${icon('chevron', 'guild-chev')}`;
+  $('#guild-header').innerHTML = `<span class="guild-name">${esc(g.name)}</span>`;
   $('#guild-header').title = `Архив от ${fmt.day(a.manifest.exported_at)}`;
-  $('#up-sub').textContent = `от ${fmt.day(a.manifest.exported_at)}`;
-  $('#search-input').placeholder = `Искать «${g.name}»`;
   $('#rail-home').innerHTML = `<span class="rail-pill"></span>${avatarHTML(g.id || 'guild', g.name, g.icon, 'guild-icon')}`;
   $('#rail-home').title = g.name;
   hydrate($('#rail-home'));
 
   const parts = [
-    `<div class="nav-top"><a class="ch nav-row" href="#" data-id="">${icon('home')}<span class="ch-name">Об архиве</span></a></div>`,
+    `<div class="nav-top"><a class="ch nav-row" href="#home" data-id="">${icon('home')}<span class="ch-name">Об архиве</span></a></div>`,
   ];
   for (const group of a.groups) {
     const items = group.channels.map((c) => channelItem(c)).join('');
@@ -286,6 +311,12 @@ function go(channelId, messageId) {
 
 async function route() {
   if (!state.archive) return;
+  if (location.hash.length <= 1) {
+    showLanding();
+    return;
+  }
+  landing.hidden = true;
+  app.hidden = false;
   const { c, m } = parseHash();
   closeSidebar();
   const ch = c && state.archive.channel(c);
@@ -306,6 +337,7 @@ async function route() {
 const viewEl = $('#view');
 
 function setCurrent(ch) {
+  if (state.list && state.current && state.positions) state.positions.set(state.current.id, state.list.position());
   state.list?.destroy();
   state.list = null;
   state.current = ch;
@@ -325,8 +357,8 @@ function setTopbar(titleHTML, { messages = false, pins = 0, threads = false } = 
   if (messages && state.current) {
     const ch = state.current;
     $('#composer-text').textContent = ch.parent_id
-      ? `Это архив: в «${ch.name}» больше нельзя писать`
-      : `Это архив: в #${ch.name} больше нельзя писать`;
+      ? `Сюда нельзя писать, по очевидным причинам`
+      : `Сюда нельзя писать, по очевидным причинам`;
   }
   $('#pins-count').textContent = pins ? String(pins) : '';
   if (state.panel && state.panel !== 'search') closePanel();
@@ -382,7 +414,7 @@ function showHome() {
     ${notes.join('')}
     <h2>Что сохранено</h2>
     ${rows}
-    <p class="ov-foot">Выберите канал слева, чтобы начать читать. Поиск в правом верхнем углу ищет сразу по всему архиву.</p>
+    <p class="ov-foot">Выберите канал слева, чтобы начать читать.</p>
   </div>`;
   hydrate(viewEl);
 }
@@ -461,7 +493,9 @@ async function showChannel(ch, focusId) {
     state.list.outro.hidden = false;
     return;
   }
+  const saved = state.positions?.get(ch.id);
   if (focusId) focusMessage(focusId);
+  else if (saved) state.list.restore(saved);
   else if (ch.type === 'forum_post') state.list.showStart();
   else state.list.showEnd();
   updateJumpbar();
@@ -678,125 +712,6 @@ function showThreads() {
   hydrate(body);
 }
 
-// ------------------------------------------------------------------ search
-
-async function buildSearchIndex(onProgress) {
-  const a = state.archive;
-  const channels = [...a.channels.values()].filter((c) => c.messages_file);
-  const entries = [];
-  let done = 0;
-  for (const c of channels) {
-    const msgs = await a.messages(c.id);
-    for (const m of msgs) {
-      const parts = [m.content];
-      for (const e of m.embeds || []) parts.push(e.title, e.description, ...(e.fields || []).flatMap((f) => [f.name, f.value]));
-      for (const x of m.attachments || []) parts.push(x.filename);
-      for (const f of m.forwarded || []) parts.push(f.content);
-      if (m.poll) parts.push(m.poll.question, ...m.poll.answers.map((x) => x.text));
-      if (c.type === 'forum_post' && msgs[0] === m) parts.push(c.name);
-      const text = parts.filter(Boolean).join(' \n ').toLowerCase().replace(/ё/g, 'е');
-      entries.push({ c, m, text });
-    }
-    done++;
-    onProgress(done, channels.length);
-  }
-  return entries;
-}
-
-async function runSearch() {
-  const query = $('#search-input').value.trim();
-  if (!query) {
-    if (state.panel === 'search') closePanel();
-    return;
-  }
-  const body = openPanel('search', 'Поиск');
-  if (!state.search) {
-    state.search = { entries: null, building: null };
-  }
-  if (!state.search.entries) {
-    if (!state.search.building) {
-      state.search.building = buildSearchIndex((d, t) => {
-        if (state.panel === 'search') $('#panel-body').innerHTML = `<div class="loading">Готовлю поиск: ${d} из ${t} каналов…</div>`;
-      });
-    }
-    state.search.entries = await state.search.building;
-  }
-  renderSearch(body, query);
-}
-
-function searchFiltersHTML() {
-  const a = state.archive;
-  const channelOptions = a.topChannels
-    .filter((c) => !c.skipped)
-    .map((c) => `<option value="${esc(c.id)}">${c.type === 'forum' || c.type === 'media' ? '💬' : '#'} ${esc(c.name)}</option>`)
-    .join('');
-  const authors = Object.entries(a.users)
-    .map(([id, u]) => [id, u.display_name || u.global_name || u.name])
-    .sort((x, y) => x[1].localeCompare(y[1], 'ru'));
-  return `<div class="search-filters">
-    <select id="sf-channel"><option value="">Все каналы</option>${channelOptions}</select>
-    <select id="sf-author"><option value="">Все авторы</option>${authors.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('')}</select>
-    <select id="sf-sort"><option value="new">Сначала новые</option><option value="old">Сначала старые</option></select>
-  </div><div id="search-results"></div>`;
-}
-
-function renderSearch(body, query) {
-  if (!$('#search-results', body)) {
-    body.innerHTML = searchFiltersHTML();
-    body.querySelectorAll('select').forEach((s) => s.addEventListener('change', () => renderSearch(body, $('#search-input').value.trim())));
-  }
-  const channelFilter = $('#sf-channel', body).value;
-  const authorFilter = $('#sf-author', body).value;
-  const sort = $('#sf-sort', body).value;
-  const terms = query.toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
-
-  let hits = state.search.entries.filter(({ c, m, text }) => {
-    if (authorFilter && m.author !== authorFilter) return false;
-    if (channelFilter && c.id !== channelFilter && c.parent_id !== channelFilter) return false;
-    return terms.every((t) => text.includes(t));
-  });
-  hits.sort((x, y) => (sort === 'old' ? 1 : -1) * x.m.created_at.localeCompare(y.m.created_at));
-  const total = hits.length;
-  hits = hits.slice(0, 300);
-
-  const out = $('#search-results', body);
-  if (!total) {
-    out.innerHTML = `<div class="empty">${icon('search', 'big')}<p>Ничего не найдено.</p></div>`;
-    return;
-  }
-  out.innerHTML = `<div class="search-count">${count(total, 'результат', 'результата', 'результатов')}${total > 300 ? ', показаны первые 300' : ''}</div>${hits
-    .map(({ c, m }) => {
-      const author = authorOf(m, state.archive);
-      const where = c.parent_id ? `${esc(state.archive.channelName(c.parent_id) || '')} › ${esc(c.name)}` : `#${esc(c.name)}`;
-      return `<a class="result" href="#c=${esc(c.id)}&m=${esc(m.id)}">
-        <div class="result-where">${where}</div>
-        <div class="result-head">${avatarHTML(author.id, author.name, author.avatar, 'tiny')}<span class="name"${author.color ? ` style="color:${esc(author.color)}"` : ''}>${esc(author.name)}</span><time>${esc(fmt.dateTime(m.created_at))}</time></div>
-        <div class="result-text">${highlight(snippetAround(m, terms), terms)}</div>
-      </a>`;
-    })
-    .join('')}`;
-  hydrate(out);
-}
-
-function snippetAround(m, terms) {
-  const text = plainText(m.content, state.ctx).replace(/\s+/g, ' ').trim() || snippet(m, state.ctx, 400);
-  const lower = text.toLowerCase().replace(/ё/g, 'е');
-  const pos = terms.length ? lower.indexOf(terms[0]) : -1;
-  if (pos < 0 || text.length <= 220) return text.slice(0, 220);
-  const from = Math.max(0, pos - 80);
-  return `${from > 0 ? '…' : ''}${text.slice(from, from + 220)}…`;
-}
-
-function highlight(text, terms) {
-  let html = esc(text);
-  for (const t of terms) {
-    if (t.length < 2) continue;
-    const pattern = esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/е/g, '[её]');
-    html = html.replace(new RegExp(`(${pattern})`, 'gi'), '<mark>$1</mark>');
-  }
-  return html;
-}
-
 // ---------------------------------------------------------------- lightbox
 
 const lightbox = $('#lightbox');
@@ -904,10 +819,7 @@ function setupApp() {
     applyTheme(THEMES[(i + 1) % THEMES.length]);
   });
   $('#rail-open').addEventListener('click', () => $('#btn-close').click());
-  $('#btn-close').addEventListener('click', () => {
-    history.replaceState(null, '', location.pathname);
-    location.reload();
-  });
+  $('#btn-close').addEventListener('click', () => { location.hash = ''; });
 
   $('#btn-pins').addEventListener('click', () => (state.panel === 'pins' ? closePanel() : showPins()));
   $('#btn-media').addEventListener('click', () => (state.panel === 'media' ? closePanel() : showMedia()));
@@ -926,15 +838,6 @@ function setupApp() {
     state.list.showDate(new Date(y, m - 1, d));
   });
 
-  const search = $('#search-input');
-  search.addEventListener('input', debounce(runSearch, 250));
-  search.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') runSearch();
-    if (e.key === 'Escape') {
-      search.value = '';
-      closePanel();
-    }
-  });
 
   // Delegated clicks inside messages, panels and forum cards.
   document.addEventListener('click', (e) => {
@@ -1000,6 +903,14 @@ function setupApp() {
     }
   });
 }
+
+const search = initSearch({
+  getArchive: () => state.archive,
+  openPanel,
+  closePanel,
+  isPanelOpen: (kind) => state.panel === kind,
+  hydrate,
+});
 
 setupLanding();
 setupApp();
