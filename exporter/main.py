@@ -20,6 +20,7 @@ Settings come from environment variables or a .env file next to this script:
     ONEDRIVE_LINK_HOURS  links stop working after this many hours (default: 24)
 
     python main.py sharepoint-grant          one-time: let the app write to the site
+    python main.py sharepoint-check          check the SharePoint setup without changing anything
     python main.py upload <file.zip>         upload an existing archive, print its link
 """
 
@@ -30,6 +31,7 @@ import os
 import sys
 from pathlib import Path
 
+import base64
 import datetime as dt
 import json
 import zipfile
@@ -381,6 +383,53 @@ def run_sharepoint_grant() -> int:
     return 0
 
 
+def run_sharepoint_check() -> int:
+    """Read-only check of the SharePoint setup, step by step."""
+    cfg = ms_settings()
+    missing = [k for k, v in cfg.items() if not v]
+    if missing:
+        print(f"Missing in exporter/.env: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    drive = onedrive()
+
+    async def check() -> int:
+        try:
+            token = await drive.auth.token()
+        except Exception as e:
+            print(f"1. App sign-in FAILED: {e}\n   Check MS_TENANT_ID, MS_CLIENT_ID and MS_CLIENT_SECRET (the secret may have expired).")
+            return 1
+        payload = token.split(".")[1]
+        roles = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))).get("roles") or []
+        print(f"1. App sign-in OK, permissions: {', '.join(roles) or 'none'}")
+        if "Sites.Selected" not in roles:
+            print("   The app has no Sites.Selected permission yet. Grant admin consent for it in Entra "
+                  "and wait a few minutes.")
+            return 1
+        try:
+            await drive.drive()
+        except Exception as e:
+            print(f"2. Site FAILED: {e}\n   Check SHAREPOINT_SITE, and that 'python main.py sharepoint-grant' was run "
+                  "for this site. A fresh grant can take a few minutes to work.")
+            return 1
+        print(f"2. Site OK: {cfg['SHAREPOINT_SITE']}")
+        try:
+            files = await drive.list_folder()
+        except Exception as e:
+            print(f"3. Folder FAILED: {e}")
+            return 1
+        if files is None:
+            print(f"3. Folder '{drive.folder}' does not exist yet. The bot creates it with the first upload.")
+        else:
+            print(f"3. Folder '{drive.folder}' OK, {len(files)} file(s):")
+            for f in files:
+                print(f"   {f['name']}  {human_size(f.get('size', 0))}  {f.get('lastModifiedDateTime', '')[:16].replace('T', ' ')}")
+        print("Everything the bot needs works. Creating links also needs 'Anyone' sharing on the site, "
+              "which this check cannot test without making a link.")
+        return 0
+
+    return asyncio.run(check())
+
+
 def run_upload(path: Path) -> int:
     drive = onedrive()
     if not drive:
@@ -412,12 +461,15 @@ def main() -> int:
     exp.add_argument("ids", nargs="+", type=int)
     exp.add_argument("--keep-folder", action="store_true", help="keep the unzipped folder too")
     sub.add_parser("sharepoint-grant", help="one-time: let the app write to the SharePoint site")
+    sub.add_parser("sharepoint-check", help="check the SharePoint setup without changing anything")
     up = sub.add_parser("upload", help="upload an existing archive to SharePoint and print its link")
     up.add_argument("file", type=Path)
     args = parser.parse_args()
 
     if args.cmd == "sharepoint-grant":
         return run_sharepoint_grant()
+    if args.cmd == "sharepoint-check":
+        return run_sharepoint_check()
     if args.cmd == "upload":
         return run_upload(args.file)
 

@@ -66,7 +66,7 @@ Fourth, grant the app access to the one site. Run this once and sign in with the
 python main.py sharepoint-grant
 ```
 
-The command gives the app write access to `SHAREPOINT_SITE` and does not save your sign-in. After that you can remove the delegated `Sites.FullControl.All` permission from the app again. Archives go to the `Discord archives` folder of the site's documents (`ONEDRIVE_FOLDER` changes it). If an upload fails, the bot DMs the archive size instead and keeps the zip on the PC.
+The command gives the app write access to `SHAREPOINT_SITE` and does not save your sign-in. To check the setup later, for example on another PC, run `python main.py sharepoint-check`. It signs in as the app, finds the site and lists the archive folder without changing anything. After that you can remove the delegated `Sites.FullControl.All` permission from the app again. Archives go to the `Discord archives` folder of the site's documents (`ONEDRIVE_FOLDER` changes it). If an upload fails, the bot DMs the archive size instead and keeps the zip on the PC.
 
 To upload an archive you already have and get its link, run the command below. It reads the channel from the zip and uses the same name the bot uses, so `/archive` finds the file later.
 

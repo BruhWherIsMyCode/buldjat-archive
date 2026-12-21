@@ -118,6 +118,17 @@ class SiteDrive:
                     raise RuntimeError(f"find: HTTP {r.status} {await r.text()}")
                 return await r.json()
 
+    async def list_folder(self) -> Optional[list[dict]]:
+        """Files in the archive folder, or None if the folder does not exist yet."""
+        url = f"{await self.drive()}/root:/{quote(self.folder)}:/children?$select=name,size,lastModifiedDateTime&$top=200"
+        async with aiohttp.ClientSession() as http:
+            async with http.get(url, headers=await self._headers()) as r:
+                if r.status == 404:
+                    return None
+                if r.status != 200:
+                    raise RuntimeError(f"list: HTTP {r.status} {await r.text()}")
+                return (await r.json()).get("value", [])
+
     async def upload(self, path: Path, progress: Optional[Progress] = None, name: Optional[str] = None) -> dict:
         """Upload a file of any size into the archive folder, replacing a file with the
         same name. Returns the Graph driveItem."""
